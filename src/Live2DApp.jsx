@@ -1,49 +1,85 @@
-import { useEffect, useMemo, useState, useRef } from 'react';
-import { FaGear, FaPerson } from "react-icons/fa6";
-import { VscSettings } from "react-icons/vsc";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FaGear, FaPerson } from 'react-icons/fa6';
+import { VscSettings } from 'react-icons/vsc';
 import { FaChevronDown, FaChevronRight, FaCompress, FaExpand, FaWrench } from 'react-icons/fa';
+import { useColor } from 'react-color-palette';
 import './Live2DApp.css';
 import './styles/sidebar.css';
 import Live2DViewer from './components/Live2DViewer';
 import ControlsPanel from './components/ControlsPanel';
 import ScreenshotModal from './components/ScreenshotModal';
-import { getAvailableModels, getModelDisplayName } from './live2d/lappdefine';
-import { LAppDelegate } from './live2d/lappdelegate';
+import {
+  getAvailableModels,
+  getModelDisplayName,
+  getModelUrl,
+  getBgUrl,
+} from './live2d/lappdefine';
+
+const MODEL_EXT = '.gf2model';
+
+function readInitialLocale() {
+  const stored = localStorage.getItem('locale');
+  if (stored) return stored;
+  if (typeof navigator === 'undefined') return 'en';
+  return navigator.language.startsWith('zh') ? 'zh' : 'en';
+}
+
+// ?model=<full url> or ?model=<model id from the list, e.g. 0ob/Character/CHA_Groza_R_01>
+function readInitialSource() {
+  const param = new URLSearchParams(window.location.search).get('model');
+  if (!param) return null;
+  if (/^(https?:)?\/\//.test(param) || param.startsWith('/') || param.endsWith(MODEL_EXT)) return param;
+  return getModelUrl(param);
+}
+
+const loadImage = (url) =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = url;
+  });
 
 function Live2DApp({ gameId = 0 }) {
-  const [modelList, setModelList] = useState([]);
-  const [refreshFlag, setRefreshFlag] = useState(false);
+  const [source, setSource] = useState(readInitialSource); // URL string | File | null
+  const [character, setCharacter] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const viewRef = useRef({ x: 0, y: 0, zoom: 1 });
+
+  const [bgColor, setBgColor] = useColor(localStorage.getItem('bgcolor') || '#ffffffff');
+  const [bgImage, setBgImage] = useState(localStorage.getItem('bgimage') || '');
+  const bgImageUrl = bgImage ? getBgUrl(bgImage) : '';
+
   const [isScreenshotModalOpen, setIsScreenshotModalOpen] = useState(false);
   const [controlsOpacity, setControlsOpacity] = useState(1.0);
   const [isLPanelOpen, setIsLPanelOpen] = useState(false);
   const [isRPanelOpen, setIsRPanelOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const rightPanelRef = useRef(null);
-  const [delegateReadyTick, setDelegateReadyTick] = useState(0);
-  const [locale, setLocale] = useState(() => {
-    let locale = localStorage.getItem("locale");
-    if (locale) return locale;
-    if (typeof navigator === 'undefined') locale = 'en';
-    if (navigator.language.startsWith('zh')) locale = 'zh';
-    else locale = 'en';
-    return locale;
-  });
+
+  const [locale, setLocale] = useState(readInitialLocale);
   const [isLPanelSettingsOpen, setIsLPanelSettingsOpen] = useState(false);
   const [displayLocalized, setDisplayLocalized] = useState(
-    JSON.parse(localStorage.getItem("displayLocalized") ?? "true")
+    JSON.parse(localStorage.getItem('displayLocalized') ?? 'true')
   );
   const [displayGrouped, setDisplayGrouped] = useState(
-    JSON.parse(localStorage.getItem("displayGrouped") ?? "true")
+    JSON.parse(localStorage.getItem('displayGrouped') ?? 'true')
   );
-  const [expandedGroups, setExpandedGroups] = useState(new Set());
+  const [expandedGroups, setExpandedGroups] = useState({});
 
-  const displayModels = modelList.map((model, index) => ({
-    model,
-    index,
-    name: displayLocalized
-      ? getModelDisplayName(model, locale)
-      : model.displayName,
-  }));
+  // ---- model list ---------------------------------------------------------
+  const modelList = useMemo(() => getAvailableModels(gameId), [gameId]);
+
+  const displayModels = useMemo(
+    () =>
+      modelList.map((model, index) => ({
+        model,
+        index,
+        name: displayLocalized ? getModelDisplayName(model, locale) : model.displayName,
+      })),
+    [modelList, displayLocalized, locale]
+  );
 
   const sortedModels = useMemo(
     () => [...displayModels].sort((a, b) => a.name.localeCompare(b.name, locale)),
@@ -51,151 +87,114 @@ function Live2DApp({ gameId = 0 }) {
   );
 
   const groupedModels = useMemo(() => {
-    const groups = displayModels.reduce((groups, item) => {
-      const group = item.model.group ?? "Other";
-      if (!groups[group]) {
-        groups[group] = [];
-      }
-      groups[group].push(item);
-      return groups;
-    }, {});
+    const groups = {};
+    for (const item of displayModels) {
+      const group = item.model.group ?? 'Other';
+      (groups[group] ??= []).push(item);
+    }
     for (const group in groups) {
       groups[group].sort((a, b) => a.name.localeCompare(b.name, locale));
     }
     return groups;
   }, [displayModels, locale]);
 
-  useEffect(() => {
-    const models = getAvailableModels(gameId);
-    setModelList(models);
+  // ---- source selection ---------------------------------------------------
+  const chooseSource = (next) => {
+    setLoadError('');
+    setSource(next);
+  };
 
-    let subdelegate = null;
-    try {
-      subdelegate = LAppDelegate.getInstance().getSubdelegate();
-    } catch (err) {
-      subdelegate = null;
-    }
-    if (subdelegate) {
-      const manager = subdelegate.getLive2DManager();
-      if (manager && typeof manager.setGameIndex === 'function') {
-        const currentGameIndex =
-          typeof manager.getGameIndex === 'function'
-            ? manager.getGameIndex()
-            : gameId;
-        if (currentGameIndex !== gameId) {
-          manager.setGameIndex(gameId);
-          setRefreshFlag(prev => !prev);
-        }
-      }
-      return;
-    }
+  const handleModelSelect = (modelIndex) => {
+    const model = modelList[modelIndex];
+    if (model) chooseSource(model.url);
+  };
 
-    const timer = setTimeout(() => {
-      setDelegateReadyTick((prev) => prev + 1);
-    }, 100);
-
-    return () => clearTimeout(timer);
-  }, [gameId, delegateReadyTick]);
-
+  // ---- settings handlers --------------------------------------------------
   const handleDisplayLocalized = (e) => {
     setDisplayLocalized(e.target.checked);
-    localStorage.setItem("displayLocalized", JSON.stringify(e.target.checked))
-  }
+    localStorage.setItem('displayLocalized', JSON.stringify(e.target.checked));
+  };
 
   const handleChangeLocale = (e) => {
-    const locale = e.target.value;
-    setLocale(locale);
-    localStorage.setItem("locale", locale);
+    setLocale(e.target.value);
+    localStorage.setItem('locale', e.target.value);
   };
 
   const handleDisplayGrouped = (e) => {
     setDisplayGrouped(e.target.checked);
-    localStorage.setItem("displayGrouped", JSON.stringify(e.target.checked))
-  }
-
-  const toggleGroup = (category) => {
-    setExpandedGroups((prev) => ({
-      ...prev,
-      [category]: !prev[category],
-    }));
+    localStorage.setItem('displayGrouped', JSON.stringify(e.target.checked));
   };
 
-  // Handler to load a new model when a button is clicked.
-  const handleModelSelect = (modelIndex) => {
-    // Use LAppLive2DManager.changeScene or addModel.
-    // Here, we assume that LAppDelegate.getInstance().getSubdelegate().getLive2DManager()
-    // has a public method "addModel" that loads the model at a given index.
-    const live2dManager = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager();
-    if (!live2dManager) {
-      return;
-    }
-
-    const available = modelList;
-    if (!available || available.length === 0) {
-      return;
-    }
-
-    if (typeof live2dManager.setGameIndex === 'function') {
-      live2dManager.setGameIndex(gameId);
-    }
-
-    const normalizedIndex =
-      ((modelIndex % available.length) + available.length) % available.length;
-    live2dManager.addModel(normalizedIndex);
-    setRefreshFlag(prev => !prev);
+  const toggleGroup = (group) => {
+    setExpandedGroups((prev) => ({ ...prev, [group]: !prev[group] }));
   };
 
-  const handleOpacityChange = (newValue) => {
-    setControlsOpacity(newValue);
-    const rightPanel = rightPanelRef.current;
-    if (rightPanel) {
-      rightPanel.style.opacity = newValue;
-    }
+  const handleOpacityChange = (value) => {
+    setControlsOpacity(value);
+    if (rightPanelRef.current) rightPanelRef.current.style.opacity = value;
   };
 
-  // Capture screenshot handler (existing implementation).
+  // ---- screenshot ---------------------------------------------------------
   const handleCaptureScreenshot = async () => {
     const canvas = document.querySelector('.l2d-canvas');
-    if (!canvas) return;
+    if (!character || !canvas) return;
 
-    const originalWidth = canvas.style.width;
-    const originalHeight = canvas.style.height;
     const cw = canvas.clientWidth;
     const ch = canvas.clientHeight;
-    // Use dimensions from local storage or defaults
-    const savedWidth = localStorage.getItem('screenshotWidth') || cw;
-    let savedHeight = localStorage.getItem('screenshotHeight') || ch;
-    if ((localStorage.getItem('useAspect') || 'true') === 'true') {
-      savedHeight = Math.round(savedWidth * ch / cw);
+    const w = Number(localStorage.getItem('screenshotWidth')) || cw;
+    let h = Number(localStorage.getItem('screenshotHeight')) || ch;
+    if ((localStorage.getItem('useAspect') ?? 'true') === 'true') {
+      h = Math.round((w * ch) / cw);
     }
-    canvas.style.setProperty('width', `${savedWidth / window.devicePixelRatio}px`, 'important');
-    canvas.style.setProperty('height', `${savedHeight / window.devicePixelRatio}px`, 'important')
 
-    const subdelegate = LAppDelegate.getInstance().getSubdelegate();
-    const gl = subdelegate.reInitializeWebGL(true);
-    if (!gl) return;
-    subdelegate.onResize();
+    // Load the background BEFORE resizing: after resize() the render loop would
+    // resize the canvas back on the next frame if we awaited anything.
+    let bg = null;
+    if (bgImageUrl) {
+      try {
+        bg = await loadImage(bgImageUrl);
+      } catch {
+        bg = null; // e.g. no CORS headers: export without the image
+      }
+    }
 
-    const modelSetting = subdelegate.getLive2DManager().getModel(0)._modelSetting;
-    const filename = modelSetting.getModelFileName().replace('.moc3', '.png');
+    // Everything from here to drawImage() is synchronous.
+    character.resize(w, h);
+    character.update(0); // redraw at the capture size without advancing time
 
-    subdelegate.update();
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = bgColor.hex;
+    ctx.fillRect(0, 0, w, h);
+    if (bg) {
+      const s = Math.max(w / bg.width, h / bg.height); // same as background-size: cover
+      ctx.drawImage(bg, (w - bg.width * s) / 2, (h - bg.height * s) / 2, bg.width * s, bg.height * s);
+    }
+    ctx.drawImage(canvas, 0, 0);
 
-    canvas.toBlob((blob) => {
-      const link = document.createElement('a');
-      link.download = filename;
-      link.href = window.URL.createObjectURL(blob);
-      link.click();
+    const rawName = typeof source === 'string' ? source.split('?')[0].split('/').pop() : source?.name;
+    let name = rawName || 'model';
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      /* keep raw */
+    }
+    name = name.replace(/\.gf2model$/i, '');
+
+    out.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.download = `${name}.png`;
+      a.href = URL.createObjectURL(blob);
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
-
-    canvas.style.setProperty('width', originalWidth, 'important');
-    canvas.style.setProperty('height', originalHeight, 'important');
-    subdelegate.reInitializeWebGL(false);
-    subdelegate.onResize();
+    // the next animation frame resizes the canvas back to its on-screen size
   };
 
+  // ---- fullscreen ---------------------------------------------------------
   const handleFullscreenToggle = () => {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen();
@@ -205,21 +204,18 @@ function Live2DApp({ gameId = 0 }) {
   };
 
   useEffect(() => {
-    const handleFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
-    };
-
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
-    };
+    const onChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
+
+  // ---- render -------------------------------------------------------------
+  const isLoading = Boolean(source) && !character && !loadError;
 
   return (
     <div className="app-container">
       {/* Left Panel: Models Sidebar */}
-      <div className={`l2d-panel ${isLPanelOpen ? "open" : "closed"}`}>
+      <div className={`l2d-panel ${isLPanelOpen ? 'open' : 'closed'}`}>
         <button className="toggle-btn" onClick={() => setIsLPanelOpen(!isLPanelOpen)}>
           <FaPerson />
         </button>
@@ -238,6 +234,35 @@ function Live2DApp({ gameId = 0 }) {
               <div className="color-picker-overlay" onClick={() => setIsLPanelSettingsOpen(false)} />
               <div className="sidebar-settings-container">
                 <h3>Model Settings</h3>
+
+                <div className="sidebar-settings-item" style={{ display: 'block' }}>
+                  <label htmlFor="model-file">Open a .gf2model file</label>
+                  <input
+                    id="model-file"
+                    type="file"
+                    accept=".gf2model"
+                    onChange={(e) => {
+                      const file = e.target.files[0];
+                      if (file) chooseSource(file);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+                <div className="sidebar-settings-item" style={{ display: 'block' }}>
+                  <label htmlFor="model-url">Load from URL (press Enter)</label>
+                  <input
+                    id="model-url"
+                    type="url"
+                    placeholder="https://…/model.gf2model"
+                    style={{ width: '100%' }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && e.currentTarget.value.trim()) {
+                        chooseSource(e.currentTarget.value.trim());
+                      }
+                    }}
+                  />
+                </div>
+
                 <div className="sidebar-settings-item">
                   <input
                     id="localize-checkbox"
@@ -266,11 +291,16 @@ function Live2DApp({ gameId = 0 }) {
                   <label htmlFor="group-checkbox">Group by patch</label>
                 </div>
                 <div className="text-small">
-                  Report bugs and translation errors to <a href="https://discord.com/users/309342762514382859" target="_blank">connection_refused</a> on Discord
+                  Report bugs and translation errors to{' '}
+                  <a href="https://discord.com/users/309342762514382859" target="_blank" rel="noreferrer">
+                    connection_refused
+                  </a>{' '}
+                  on Discord
                 </div>
               </div>
             </div>
           )}
+
           {displayGrouped ? (
             Object.entries(groupedModels).map(([group, models]) => (
               <div key={group} className="category-section">
@@ -278,16 +308,13 @@ function Live2DApp({ gameId = 0 }) {
                   {expandedGroups[group] ? <FaChevronDown /> : <FaChevronRight />}
                   {group} <span className="count">({models.length})</span>
                 </button>
-                <div className={`category-list ${expandedGroups[group] ? "expanded" : "collapsed"} auto`}>
-                <div>
-                  {models.map(({ model, index, name }) => (
-                    <button
-                      key={`${model.id}-${index}`}
-                      onClick={() => handleModelSelect(index)}
-                    >
-                      {name}
-                    </button>
-                  ))}
+                <div className={`category-list ${expandedGroups[group] ? 'expanded' : 'collapsed'} auto`}>
+                  <div>
+                    {models.map(({ model, index, name }) => (
+                      <button key={`${model.id}-${index}`} onClick={() => handleModelSelect(index)}>
+                        {name}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -295,10 +322,7 @@ function Live2DApp({ gameId = 0 }) {
           ) : (
             <div className="category-list default">
               {sortedModels.map(({ model, index, name }) => (
-                <button
-                  key={`${model.id}-${index}`}
-                  onClick={() => handleModelSelect(index)}
-                >
+                <button key={`${model.id}-${index}`} onClick={() => handleModelSelect(index)}>
                   {name}
                 </button>
               ))}
@@ -307,38 +331,66 @@ function Live2DApp({ gameId = 0 }) {
         </div>
       </div>
 
-      {/* Main Area: Live2D Canvas */}
+      {/* Main Area: model canvas */}
       <div className="main-canvas-container">
-        <Live2DViewer />
+        <Live2DViewer
+          source={source}
+          bgColor={bgColor.hex}
+          bgImageUrl={bgImageUrl}
+          viewRef={viewRef}
+          onCharacter={setCharacter}
+          onError={setLoadError}
+        />
+        {(isLoading || loadError) && (
+          <div
+            role="status"
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              padding: '6px 12px',
+              borderRadius: 6,
+              background: 'rgba(0,0,0,0.7)',
+              color: loadError ? '#ff9a9a' : '#fff',
+              pointerEvents: 'none',
+              maxWidth: '80%',
+            }}
+          >
+            {loadError || 'Loading model…'}
+          </div>
+        )}
         <div className="button-container">
           <button
             className="capture-screenshot-btn"
             onClick={handleCaptureScreenshot}
+            disabled={!character}
           >
             Capture Screenshot
           </button>
-          <button
-            className="screenshot-settings-btn"
-            onClick={handleFullscreenToggle}
-          >
+          <button className="screenshot-settings-btn" onClick={handleFullscreenToggle}>
             {isFullscreen ? <FaCompress /> : <FaExpand />}
           </button>
-          <button
-            className="screenshot-settings-btn"
-            onClick={() => setIsScreenshotModalOpen(true)}
-          >
+          <button className="screenshot-settings-btn" onClick={() => setIsScreenshotModalOpen(true)}>
             <FaWrench />
           </button>
         </div>
       </div>
 
       {/* Right Panel: Controls */}
-      <div className={`l2d-panel right ${isRPanelOpen ? "open" : "closed"}`}  ref={rightPanelRef}>
+      <div className={`l2d-panel right ${isRPanelOpen ? 'open' : 'closed'}`} ref={rightPanelRef}>
         <button className="toggle-btn right" onClick={() => setIsRPanelOpen(!isRPanelOpen)}>
           <VscSettings />
         </button>
         <div className="sidebar-content">
-          <ControlsPanel gameId={gameId} refreshFlag={refreshFlag} />
+          <ControlsPanel
+            gameId={gameId}
+            character={character}
+            bgColor={bgColor}
+            setBgColor={setBgColor}
+            bgImage={bgImage}
+            setBgImage={setBgImage}
+          />
         </div>
         <div className="l2d-panel-opacity">
           <div>
@@ -351,9 +403,7 @@ function Live2DApp({ gameId = 0 }) {
             max="1.0"
             step="0.01"
             value={controlsOpacity}
-            onChange={(e) =>
-              handleOpacityChange(parseFloat(e.target.value))
-            }
+            onChange={(e) => handleOpacityChange(parseFloat(e.target.value))}
           />
         </div>
       </div>
@@ -367,7 +417,6 @@ function Live2DApp({ gameId = 0 }) {
           }}
         />
       )}
-
     </div>
   );
 }

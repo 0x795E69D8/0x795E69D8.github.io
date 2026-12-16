@@ -1,131 +1,162 @@
 // src/components/Live2DViewer.jsx
-import React, { useRef, useEffect } from 'react';
-// Import sample classes from the Cubism Web Samples (assume they have been compiled and are accessible)
-import { LAppDelegate } from '../live2d/lappdelegate';
-import { useColor } from "react-color-palette";
+import { useEffect, useRef } from 'react';
+import { loadCharacter } from 'gf2-model-runtime';
+import { ViewMinScale, ViewMaxScale, ViewPanLimit } from '../live2d/lappdefine';
 
-const Live2DViewer = () => {
-  // Create a ref if you plan to supply your own canvas.
-  // Note: In the original main.ts (&#8203;:contentReference[oaicite:1]{index=1}) the LAppDelegate does not require a canvas,
-  // so if needed you may adjust LAppDelegate to accept a canvas element.
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const clampView = (v) => ({
+  zoom: clamp(v.zoom, ViewMinScale, ViewMaxScale),
+  x: clamp(v.x, -ViewPanLimit, ViewPanLimit),
+  y: clamp(v.y, -ViewPanLimit, ViewPanLimit),
+});
+
+/**
+ * Props
+ *  source      string URL | Blob/File of a .gf2model package (null = nothing loaded)
+ *  bgColor     CSS color behind the model
+ *  bgImageUrl  optional background image (static, "cover" fit)
+ *  viewRef     ref holding { x, y, zoom }; survives model switches
+ *  onCharacter called with the loaded character, or null while unloaded
+ *  onError     called with an error message string
+ */
+export default function Live2DViewer({ source, bgColor, bgImageUrl, viewRef, onCharacter, onError }) {
   const canvasRef = useRef(null);
-  const [bgColor, setBgColor] = useColor(localStorage.getItem("bgcolor") || "#ffffffff");
+  const modelRef = useRef(null);
+  const pointers = useRef(new Map());
 
+  // Load the package and run the render loop
   useEffect(() => {
+    if (!source) return;
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const ac = new AbortController();
+    let raf = 0, dead = false, last = null;
 
-    // Pass the canvas element to LAppDelegate for initialization.
-    const delegate = LAppDelegate.getInstance();
-    if (!delegate.initialize(canvas)) {
-      console.error("Live2D initialization failed.");
-      return;
+    (async () => {
+      try {
+        const model = await loadCharacter(source, { canvas, signal: ac.signal });
+        if (dead) return model.dispose();
+        modelRef.current = model;
+        model.setView(viewRef.current);
+        onCharacter(model);
+        const tick = (t) => {
+          const dpr = window.devicePixelRatio || 1;
+          model.resize(canvas.clientWidth * dpr, canvas.clientHeight * dpr);
+          model.update(last === null ? 0 : t - last);
+          last = t;
+          raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      } catch (e) {
+        if (e.name !== 'AbortError') onError?.(e.message || String(e));
+      }
+    })();
+
+    return () => {
+      dead = true;
+      ac.abort();
+      cancelAnimationFrame(raf);
+      modelRef.current?.dispose();
+      modelRef.current = null;
+      onCharacter(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source]);
+
+  const setView = (v) => {
+    const next = clampView(v);
+    viewRef.current = next;
+    modelRef.current?.setView(next);
+  };
+
+  // pointer position in clip space (x right, y up)
+  const ndc = (e) => {
+    const r = canvasRef.current.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2];
+  };
+
+  // zoom about a point so it stays under the cursor / pinch center
+  const zoomAt = (factor, [px, py]) => {
+    const v = viewRef.current;
+    const zoom = clamp(v.zoom * factor, ViewMinScale, ViewMaxScale);
+    const k = zoom / v.zoom;
+    setView({ zoom, x: px - (px - v.x) * k, y: py - (py - v.y) * k });
+  };
+
+  const pinchDistance = () => {
+    const [a, b] = [...pointers.current.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+
+  const onPointerDown = (e) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  };
+
+  const onPointerMove = (e) => {
+    const p = pointers.current.get(e.pointerId);
+    if (!p) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    if (pointers.current.size === 1) {
+      const v = viewRef.current;
+      setView({
+        ...v,
+        x: v.x + ((e.clientX - p.x) / r.width) * 2,
+        y: v.y - ((e.clientY - p.y) / r.height) * 2,
+      });
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    } else if (pointers.current.size === 2) {
+      const before = pinchDistance();
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const [a, b] = [...pointers.current.values()];
+      if (before > 0) {
+        zoomAt(pinchDistance() / before, ndc({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }));
+      }
     }
+  };
 
-    // Start the main loop (this sets up the update and render cycle)
-    delegate.run();
+  const onPointerEnd = (e) => pointers.current.delete(e.pointerId);
 
-    const gameId = Number(window.__LIVE2D_GAME_ID__ ?? 0);
-    const subdelegate = delegate.getSubdelegate();
-    if (subdelegate) {
-      subdelegate.setClearColor(bgColor.rgb.r / 255.0, 
-        bgColor.rgb.g / 255.0, 
-        bgColor.rgb.b / 255.0, 
-        bgColor.rgb.a);
-      const manager = subdelegate.getLive2DManager();
-      if (manager && typeof manager.setGameIndex === 'function') {
-        manager.setGameIndex(gameId);
-      }
-    }
-
-    // Cleanup on unmount.
-    return () => {
-      LAppDelegate.releaseInstance();
-    };
-  }, []);
-
+  // Wheel needs a non-passive listener to preventDefault (React's onWheel is passive)
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-  
-    const handleWheel = (e) => {
-      e.preventDefault(); // Prevent page scroll
-      const zoomFactor = 1 - e.deltaY * 0.001; // Adjust sensitivity as needed
-  
-      // Assume your LAppView instance (obtained via subdelegate.getView()) has an adjustScale method.
-      const subdelegate = LAppDelegate.getInstance().getSubdelegate();
-      if (subdelegate && subdelegate.getLive2DManager()) {
-        subdelegate.getLive2DManager().adjustZoom(zoomFactor);
-      }
+    const onWheel = (e) => {
+      e.preventDefault();
+      zoomAt(Math.exp(-e.deltaY * 0.001), ndc(e));
     };
-  
-    canvas.addEventListener('wheel', handleWheel, { passive: false });
-    return () => {
-      canvas.removeEventListener('wheel', handleWheel);
-    };
-  }, []);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-  
-    let initialDistance = null;
-  
-    const getDistance = (touches) => {
-      const dx = touches[0].clientX - touches[1].clientX;
-      const dy = touches[0].clientY - touches[1].clientY;
-      return Math.hypot(dx, dy);
-    };
-  
-    const handleTouchStart = (e) => {
-      if (e.touches.length === 2) {
-        e.preventDefault();
-        initialDistance = getDistance(e.touches);
-      }
-    };
-  
-    const handleTouchMove = (e) => {
-      if (e.touches.length === 2 && initialDistance) {
-        e.preventDefault();
-        const currentDistance = getDistance(e.touches);
-        const multiplier = currentDistance / initialDistance;
-  
-        const live2dManager = LAppDelegate.getInstance()
-                                .getSubdelegate()
-                                .getLive2DManager();
-        if (live2dManager && live2dManager.adjustZoom) {
-          live2dManager.adjustZoom(multiplier);
-        }
-        // Update initialDistance so that subsequent changes are relative.
-        initialDistance = currentDistance;
-      }
-    };
-  
-    const handleTouchEnd = (e) => {
-      if (e.touches.length < 2) {
-        initialDistance = null;
-      }
-    };
-  
-    canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
-    canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
-    canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
-    canvas.addEventListener('touchcancel', handleTouchEnd, { passive: false });
-  
-    return () => {
-      canvas.removeEventListener('touchstart', handleTouchStart);
-      canvas.removeEventListener('touchmove', handleTouchMove);
-      canvas.removeEventListener('touchend', handleTouchEnd);
-      canvas.removeEventListener('touchcancel', handleTouchEnd);
-    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
-    <canvas
-    ref={canvasRef}
-    className='l2d-canvas'
-    />
+    <div
+      style={{
+        width: '100%',
+        height: '100%',
+        backgroundColor: bgColor,
+        backgroundImage: bgImageUrl ? `url("${bgImageUrl}")` : 'none',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundRepeat: 'no-repeat',
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        className="l2d-canvas"
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'block',
+          touchAction: 'none',
+          cursor: 'grab',
+          background: 'transparent',
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+        onDoubleClick={() => setView({ x: 0, y: 0, zoom: 1 })}
+      />
+    </div>
   );
-};
-
-export default Live2DViewer;
+}

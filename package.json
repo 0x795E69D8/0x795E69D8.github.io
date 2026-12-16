@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@octokit/rest": "^22.0.0",
+    "gf2-model-runtime": "file:gf2-model-runtime-0.1.0.tgz",
     "node-fetch": "^2.7.0",
     "octokit": "^5.0.3",
     "papaparse": "^5.5.2",

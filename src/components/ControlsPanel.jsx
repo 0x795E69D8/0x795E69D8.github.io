@@ -1,9 +1,8 @@
 // src/components/ControlsPanel.jsx
-import React, { useState, useEffect } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ColorPicker } from 'react-color-palette';
+import 'react-color-palette/css';
 import { getAvailableBackgrounds } from '../live2d/lappdefine';
-import { LAppDelegate } from '../live2d/lappdelegate';
-import { ColorPicker, useColor } from "react-color-palette";
-import "react-color-palette/css";
 import '../styles/controlspanel.css';
 
 function BuyMeACoffeeButton({ user }) {
@@ -51,655 +50,298 @@ function BuyMeACoffeeButton({ user }) {
   );
 }
 
-function ControlsPanel({ gameId, refreshFlag }) {
+function Slider({ label, value, min = 0, max = 1, step = 0.01, disabled, onChange, format = (v) => v.toFixed(2) }) {
+  return (
+    <div style={{ marginBottom: '0.5rem' }}>
+      <label>{label}</label>
+      <span style={{ float: 'right' }}>{format(value)}</span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(+e.target.value)}
+      />
+    </div>
+  );
+}
+
+function ControlsPanel({ gameId, character, bgColor, setBgColor, bgImage, setBgImage }) {
   const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
-  const [bgColor, setBgColor] = useColor(localStorage.getItem("bgcolor") || "#ffffffff");
-  const [bgList, setBgList] = useState([]);
-  const [bgImage, setBgImage] = useState(localStorage.getItem("bgimage") || '');
-  const [expressions, setExpressions] = useState([]);
-  const [motionGroups, setMotionGroups] = useState([]);
-  const [motions, setMotions] = useState([]);
-  const [selectedMotionGroup, setSelectedMotionGroup] = useState('');
-  const [selectedMotion, setSelectedMotion] = useState('');
-  const [parameters, setParameters] = useState([]);
-  const [expParameters, setExpParameters] = useState([]);
-  const [eyeBlink, setEyeBlink] = useState(true);
-  const [angleX, setAngleX] = useState(0);
-  const [angleY, setAngleY] = useState(0);
-  const [angleZ, setAngleZ] = useState(0);
-  const [bodyAngleX, setBodyAngleX] = useState(0);
-  const [bodyAngleY, setBodyAngleY] = useState(0);
-  const [bodyAngleZ, setBodyAngleZ] = useState(0);
+  const bgList = useMemo(() => getAvailableBackgrounds(gameId), [gameId]);
 
-  const applyBgImage = (fileName) => {
-    const subdelegate = LAppDelegate.getInstance().getSubdelegate();
-    if (!subdelegate) {
-      return;
-    }
-    subdelegate.setBgImage(fileName);
+  const pickImage = (name) => {
+    setBgImage(name);
+    if (name) localStorage.setItem('bgimage', name);
+    else localStorage.removeItem('bgimage');
   };
-
-  const handleSelectBgImage = (e) => {
-    const fileName = e.target.value;
-    setBgImage(fileName);
-    localStorage.setItem("bgimage", fileName);
-    applyBgImage(fileName);
-  };
-
-  const handleClearBgImage = () => {
-    setBgImage('');
-    localStorage.removeItem("bgimage");
-    applyBgImage('');
-  };
-
-  // This function synchronizes parameters with the current state of the model.
-  // It updates both parameters and the baseline expression parameters.
-  const syncParameters = () => {
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    if (model && model.getParameters) {
-      const params = model.getParameters();
-      // Mark parameter as enabled if its current value differs from defaultValue.
-      const synced = params.map((p) => ({
-        ...p,
-        value: p.value,
-        enabled: p.value !== p.defaultValue,
-      }));
-      setParameters(synced);
-    }
-  };
-
-  // This function stores the current parameters as the baseline for the expression.
-  const storeExpParameters = () => {
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    if (model && model.getParameters) {
-      const params = model.getParameters();
-      // Create a shallow copy of each parameter so we have a baseline reference.
-      const baseline = params.map((p) => ({ ...p }));
-      setExpParameters(baseline);
-    }
-  };
-
-  const syncEyeBlink = (model) => {
-    model.setEyeBlink(eyeBlink);
-  }
-
-  // This function refreshes the entire controls panel.
-  const refreshControls = () => {
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    const intervalId = setInterval(() => {
-        if (model && model._model && model._modelSetting) {
-            // Update expressions.
-            const availableExpressions = model.getAvailableExpressions();
-            setExpressions(availableExpressions);
-
-            // Update motion groups and motions.
-            const groups = model.getAvailableMotionGroups();
-            setMotionGroups(groups);
-            const hasGroups = groups.length > 0;
-            const resolvedGroup = groups.includes(selectedMotionGroup)
-              ? selectedMotionGroup
-              : (hasGroups ? groups[0] : '');
-            if (resolvedGroup !== selectedMotionGroup) setSelectedMotion('');
-            setSelectedMotionGroup(resolvedGroup);
-            const groupMotions = hasGroups
-              ? model.getAvailableMotions(resolvedGroup)
-              : [];
-            setMotions(groupMotions);
-            const isValidMotion =
-              selectedMotion !== '' &&
-              !Number.isNaN(selectedMotion) &&
-              selectedMotion < groupMotions.length;
-            const resolvedMotion = isValidMotion
-              ? selectedMotion
-              : (groupMotions.length > 0 ? 0 : '');
-            setSelectedMotion(resolvedMotion);
-
-            // Update parameters and also store them as baseline.
-            if (model.getParameters) {
-                const params = model.getParameters();
-                const synced = params.map((p) => ({
-                ...p,
-                enabled: p.value !== p.defaultValue,
-                }));
-                setParameters(synced);
-                setExpParameters(synced.map((p) => ({ ...p })));
-            }
-            if (typeof model.getAngles === 'function') {
-                const currentAngles = model.getAngles();
-                setAngleX(currentAngles?.x ?? 0);
-                setAngleY(currentAngles?.y ?? 0);
-                setAngleZ(currentAngles?.z ?? 0);
-            } else {
-                setAngleX(model._dragX ?? 0);
-                setAngleY(model._dragY ?? 0);
-                setAngleZ(model._dragZ ?? 0);
-            }
-            if (typeof model.getBodyAngles === 'function') {
-                const currentBodyAngles = model.getBodyAngles();
-                setBodyAngleX(currentBodyAngles?.x ?? 0);
-                setBodyAngleY(currentBodyAngles?.y ?? 0);
-                setBodyAngleZ(currentBodyAngles?.z ?? 0);
-            } else {
-                setBodyAngleX(model._bodyAngleX ?? 0);
-                setBodyAngleY(model._bodyAngleY ?? 0);
-                setBodyAngleZ(model._bodyAngleZ ?? 0);
-            }
-            syncEyeBlink(model);
-            clearInterval(intervalId);
-        }
-    }, 100);
-  };
-
-  useEffect(() => {
-    const backgrounds = getAvailableBackgrounds(gameId);
-    setBgList(backgrounds);
-  }, [gameId]);
-
-  useEffect(() => {
-    refreshControls();
-  }, [refreshFlag]);
-
-  useEffect(() => {
-    if (bgImage) applyBgImage(bgImage);
-  }, [bgImage]);
-
-  // Poll for the model until it is loaded, then refresh the controls.
-  useEffect(() => {
-    const intervalId = setInterval(() => {
-      const model = LAppDelegate.getInstance()
-        .getSubdelegate()
-        .getLive2DManager()
-        .getModel(0);
-      if (model && model._model && model._modelSetting) {
-        refreshControls();
-        clearInterval(intervalId);
-      }
-    }, 50);
-    return () => clearInterval(intervalId);
-  }, []);
-
-  // When an expression is selected, reset parameters and load the expression.
-  // Then, after a short delay, synchronize and store the new baseline parameters.
-  const handleExpressionChange = (e) => {
-    const expression = e.target.value;
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    if (model) {
-      model.setExpression(expression);
-      setTimeout(() => {
-        syncParameters();
-        storeExpParameters();
-        syncEyeBlink(model);
-      }, 50);
-    }
-  };
-
-  // Motion group change handler: update motions for selected group.
-  const handleMotionGroupChange = (e) => {
-    const group = e.target.value;
-    setSelectedMotionGroup(group);
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    if (model) {
-      const groupMotions = model.getAvailableMotions(group);
-      setMotions(groupMotions);
-      setSelectedMotion(groupMotions[0] || '');
-    }
-  };
-
-  const onMotionFinished = (motion) => {
-  }
-
-  // Motion selection handler: store the currently chosen motion.
-  const handleMotionChange = (e) => {
-    const motionIdx = e.target.value;
-    setSelectedMotion(motionIdx);
-  };
-
-  const handleStartMotion = () => {
-    if (selectedMotion === '' || Number.isNaN(selectedMotion)) return;
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    if (model) {
-      model.startMotion(selectedMotionGroup, selectedMotion, 3, onMotionFinished);
-    }
-  };
-
-  const handleStopMotion = () => {
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    if (model && typeof model.stopAllMotions === 'function') {
-      model.stopAllMotions();
-      if (typeof model.resetParameters === 'function') {
-        model.resetParameters();
-      }
-    }
-  };
-
-  const handleAngleChange = (axis, value) => {
-    const clamped = Math.max(-1, Math.min(1, value));
-    if (Number.isNaN(clamped)) {
-      return;
-    }
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    const nextAngles = {
-      x: axis === 'x' ? clamped : angleX,
-      y: axis === 'y' ? clamped : angleY,
-      z: axis === 'z' ? clamped : angleZ,
-    };
-    setAngleX(nextAngles.x);
-    setAngleY(nextAngles.y);
-    setAngleZ(nextAngles.z);
-    if (model) {
-      if (typeof model.setAngles === 'function') {
-        model.setAngles(nextAngles.x, nextAngles.y, nextAngles.z);
-      } else if (typeof model.setDrag === 'function') {
-        model.setDrag(nextAngles.x, nextAngles.y, nextAngles.z);
-      } else {
-        model._dragX = nextAngles.x;
-        model._dragY = nextAngles.y;
-        model._dragZ = nextAngles.z;
-      }
-    }
-  };
-
-  const handleBodyAngleChange = (axis, value) => {
-    const clamped = Math.max(-1, Math.min(1, value));
-    if (Number.isNaN(clamped)) {
-      return;
-    }
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    const nextBodyAngles = {
-      x: axis === 'x' ? clamped : bodyAngleX,
-      y: axis === 'y' ? clamped : bodyAngleY,
-      z: axis === 'z' ? clamped : bodyAngleZ,
-    };
-    setBodyAngleX(nextBodyAngles.x);
-    setBodyAngleY(nextBodyAngles.y);
-    setBodyAngleZ(nextBodyAngles.z);
-    if (model) {
-      if (typeof model.setBodyAngles === 'function') {
-        model.setBodyAngles(
-          nextBodyAngles.x,
-          nextBodyAngles.y,
-          nextBodyAngles.z
-        );
-      } else {
-        model._bodyAngleX = nextBodyAngles.x;
-        model._bodyAngleY = nextBodyAngles.y;
-        model._bodyAngleZ = nextBodyAngles.z;
-      }
-    }
-  };
-
-  // Parameter slider change handler.
-  // Here we update the parameter by applying the delta from the baseline (expParameters).
-  const handleParameterChange = (index, newValue) => {
-    setParameters((prevParams) => {
-      const newParams = [...prevParams];
-      newParams[index].value = newValue;
-      return newParams;
-    });
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    if (model && parameters[index].enabled && expParameters[index]) {
-      if (!parameters[index].isEye) {
-        model.setCustomParameterValueById(parameters[index].id, newValue);
-      }
-      else {
-        model.setCustomParameterValueById(parameters[index].id, newValue);
-        model.setEyeForcedValue(parameters[index].id, newValue);
-      }
-    }
-  };
-
-  // Parameter enable/disable checkbox handler.
-  const handleParameterCheckbox = (index) => {
-    setParameters((prevParams) => {
-      const newParams = [...prevParams];
-      newParams[index].enabled = !newParams[index].enabled;
-      return newParams;
-    });
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    if (model) {
-      if (!parameters[index].isEye){
-        // When disabling, revert to the baseline value.
-        if (parameters[index].enabled) {
-            model.setCustomParameterValueById(parameters[index].id, expParameters[index].value);
-        } else {
-            model.setCustomParameterValueById(parameters[index].id, parameters[index].value);
-        }
-      }
-      else {
-        if (parameters[index].enabled) {
-            model.setCustomParameterValueById(parameters[index].id, expParameters[index].value);
-            model.setEyeForcedValue(parameters[index].id, expParameters[index].value);
-        } else {
-            model.setCustomParameterValueById(parameters[index].id, parameters[index].value);
-            model.setEyeForcedValue(parameters[index].id, parameters[index].value);
-        }
-      }
-    }
-  };
-
-  const handleEyeblinkCheckbox = () => {
-    setEyeBlink(!eyeBlink);
-    const model = LAppDelegate.getInstance()
-      .getSubdelegate()
-      .getLive2DManager()
-      .getModel(0);
-    if (model) {
-        model.setEyeBlink(!eyeBlink);
-    }
-  }
-
-  const handleBGColorChange = (currentColor) => {
-    localStorage.setItem("bgcolor", currentColor.hex)
-    const subdelegate = LAppDelegate.getInstance()
-      .getSubdelegate()
-    if (subdelegate) {
-      subdelegate.setClearColor(currentColor.rgb.r / 255.0, 
-        currentColor.rgb.g / 255.0, 
-        currentColor.rgb.b / 255.0, 
-        currentColor.rgb.a);
-    }
-  }
 
   return (
     <div>
       <BuyMeACoffeeButton user="jarari" />
-      <div>Original project <a href='https://srpg-kr.github.io/live2d/' target='_blank'>here</a></div>
+      <div>
+        Original project{' '}
+        <a href="https://srpg-kr.github.io/live2d/" target="_blank" rel="noreferrer">
+          here
+        </a>
+      </div>
+
       <h2>Background</h2>
       <button onClick={() => setIsColorPickerOpen(!isColorPickerOpen)}>Change Color</button>
-      { isColorPickerOpen && (
+      {isColorPickerOpen && (
         <div>
           <div className="color-picker-overlay" onClick={() => setIsColorPickerOpen(false)} />
           <div className="color-picker-container">
-            <ColorPicker color={bgColor} onChange={setBgColor} 
-            onChangeComplete={handleBGColorChange}/>
+            <ColorPicker
+              color={bgColor}
+              onChange={setBgColor}
+              onChangeComplete={(c) => localStorage.setItem('bgcolor', c.hex)}
+            />
           </div>
         </div>
       )}
       <div style={{ marginTop: '0.75rem' }}>
         <label>Background Image:</label>
-        <select value={bgImage} onChange={handleSelectBgImage}>
+        <select value={bgImage} onChange={(e) => pickImage(e.target.value)}>
           <option value="">-- Select Background --</option>
-          {bgList.map((bg, idx) => (
-            <option key={idx} value={bg}>
-              {bg.split("/").pop()}
+          {bgList.map((bg) => (
+            <option key={bg} value={bg}>
+              {bg.split('/').pop()}
             </option>
           ))}
         </select>
         {bgImage && (
-          <button
-            type="button"
-            onClick={handleClearBgImage}
-            style={{ marginTop: '0.5rem' }}
-          >
+          <button type="button" style={{ marginTop: '0.5rem' }} onClick={() => pickImage('')}>
             Clear background
           </button>
         )}
       </div>
+
+      {/* Unmounts whenever the model changes (character becomes null), which resets every control */}
+      {character ? <ModelControls character={character} /> : <p>No model loaded.</p>}
+    </div>
+  );
+}
+
+function ModelControls({ character: c }) {
+  const [, tick] = useState(0);
+  const [expr, setExpr] = useState('');
+  const [motion, setMotion] = useState('');
+
+  // The runtime changes blink and lip-sync values by itself, so poll them for display
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 100);
+    return () => clearInterval(id);
+  }, []);
+
+  // Start on an idle expression when the model has one
+  useEffect(() => {
+    const i = c.expressions.findIndex((n) => n && /idle/i.test(n));
+    if (i >= 0) {
+      c.setExpression(i);
+      setExpr(String(i));
+    }
+  }, [c]);
+
+  return (
+    <>
       <h2>Expressions</h2>
-      <select onChange={handleExpressionChange} disabled={!expressions.length}>
-        <option value="">-- {expressions.length ? 'Select Expression' : 'No Expressions'} --</option>
-        {expressions.map((expr, idx) => (
-          <option key={`${expr}-${idx}`} value={expr}>
-            {expr}
-          </option>
-        ))}
+      <select
+        value={expr}
+        disabled={!c.expressions.some(Boolean)}
+        onChange={(e) => {
+          setExpr(e.target.value);
+          c.setExpression(e.target.value === '' ? null : Number(e.target.value));
+        }}
+      >
+        <option value="">-- {c.expressions.some(Boolean) ? 'Base pose' : 'No Expressions'} --</option>
+        {c.expressions.map((n, i) =>
+          n != null ? (
+            <option key={i} value={i}>
+              {n}
+            </option>
+          ) : null
+        )}
       </select>
 
       <h2>Motions</h2>
-      <div>
-        <label>Group:</label>
-        <select value={selectedMotionGroup} onChange={handleMotionGroupChange} disabled={!motionGroups.length}>
-          {!motionGroups.length && <option value="">-- No Motion Groups --</option>}
-          {motionGroups.map((group, idx) => (
-            <option key={`${group}-${idx}`} value={group}>
-              {group || 'default'}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div>
-        <label>Motion:</label>
-        <select value={selectedMotion} onChange={handleMotionChange} disabled={!motions.length}>
-          {!motions.length && <option value="">-- No Motions --</option>}
-          {motions.map((motion, idx) => (
-            <option key={`${motion}-${idx}`} value={idx}>
-              {motion}
-            </option>
-          ))}
-        </select>
-      </div>
+      <select value={motion} disabled={!c.motions.length} onChange={(e) => setMotion(e.target.value)}>
+        <option value="">-- {c.motions.length ? 'Select Motion' : 'No Motions'} --</option>
+        {c.motions.map((n, i) => (
+          <option key={i} value={i}>
+            {n}
+          </option>
+        ))}
+      </select>
       <div style={{ marginTop: '0.5rem', display: 'flex', gap: '0.5rem' }}>
-        <button onClick={handleStartMotion} disabled={selectedMotion === ''}>
+        <button disabled={motion === ''} onClick={() => c.playMotion(c.motions[Number(motion)])}>
           Start Motion
         </button>
-        <button onClick={handleStopMotion}>
-          Stop Motion
-        </button>
+        <button onClick={() => c.playMotion(null)}>Stop Motion</button>
       </div>
 
-      <h2>Angles</h2>
-      <label style={{ fontWeight: 'bold', display: 'block', marginBottom: '0.5rem' }}>Angle</label>
-      <div style={{ marginBottom: '0.5rem' }}>
-        <label>Angle X:</label>
-        <br />
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <input
-            type="range"
-            min="-1"
-            max="1"
-            step="0.01"
-            value={angleX}
-            onChange={(e) => handleAngleChange('x', parseFloat(e.target.value))}
-            style={{ flex: 1 }}
-          />
-          <span style={{ textAlign: 'right' }}>
-            {angleX.toFixed(2)}
-          </span>
-          <button
-            type="button"
-            onClick={() => handleAngleChange('x', 0)}
-            style={{ flex: '0 0 auto', width: 'auto' }}
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-      <div style={{ marginBottom: '0.5rem' }}>
-        <label>Angle Y:</label>
-        <br />
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <input
-            type="range"
-            min="-1"
-            max="1"
-            step="0.01"
-            value={angleY}
-            onChange={(e) => handleAngleChange('y', parseFloat(e.target.value))}
-            style={{ flex: 1 }}
-          />
-          <span style={{ textAlign: 'right' }}>
-            {angleY.toFixed(2)}
-          </span>
-          <button
-            type="button"
-            onClick={() => handleAngleChange('y', 0)}
-            style={{ flex: '0 0 auto', width: 'auto' }}
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-      <div style={{ marginBottom: '0.75rem' }}>
-        <label>Angle Z:</label>
-        <br />
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <input
-            type="range"
-            min="-1"
-            max="1"
-            step="0.01"
-            value={angleZ}
-            onChange={(e) => handleAngleChange('z', parseFloat(e.target.value))}
-            style={{ flex: 1 }}
-          />
-          <span style={{ textAlign: 'right' }}>
-            {angleZ.toFixed(2)}
-          </span>
-          <button
-            type="button"
-            onClick={() => handleAngleChange('z', 0)}
-            style={{ flex: '0 0 auto', width: 'auto' }}
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-
-      <label style={{ fontWeight: 'bold', display: 'block', marginBottom: '0.5rem' }}>Body Angle</label>
-      <div style={{ marginBottom: '0.5rem' }}>
-        <label>Body X:</label>
-        <br />
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <input
-            type="range"
-            min="-1"
-            max="1"
-            step="0.01"
-            value={bodyAngleX}
-            onChange={(e) => handleBodyAngleChange('x', parseFloat(e.target.value))}
-            style={{ flex: 1 }}
-          />
-          <span style={{ textAlign: 'right' }}>
-            {bodyAngleX.toFixed(2)}
-          </span>
-          <button
-            type="button"
-            onClick={() => handleBodyAngleChange('x', 0)}
-            style={{ flex: '0 0 auto', width: 'auto' }}
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-      <div style={{ marginBottom: '0.5rem' }}>
-        <label>Body Y:</label>
-        <br />
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <input
-            type="range"
-            min="-1"
-            max="1"
-            step="0.01"
-            value={bodyAngleY}
-            onChange={(e) => handleBodyAngleChange('y', parseFloat(e.target.value))}
-            style={{ flex: 1 }}
-          />
-          <span style={{ textAlign: 'right' }}>
-            {bodyAngleY.toFixed(2)}
-          </span>
-          <button
-            type="button"
-            onClick={() => handleBodyAngleChange('y', 0)}
-            style={{ flex: '0 0 auto', width: 'auto' }}
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-      <div style={{ marginBottom: '0.75rem' }}>
-        <label>Body Z:</label>
-        <br />
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <input
-            type="range"
-            min="-1"
-            max="1"
-            step="0.01"
-            value={bodyAngleZ}
-            onChange={(e) => handleBodyAngleChange('z', parseFloat(e.target.value))}
-            style={{ flex: 1 }}
-          />
-          <span style={{ textAlign: 'right' }}>
-            {bodyAngleZ.toFixed(2)}
-          </span>
-          <button
-            type="button"
-            onClick={() => handleBodyAngleChange('z', 0)}
-            style={{ flex: '0 0 auto', width: 'auto' }}
-          >
-            Reset
-          </button>
-        </div>
-      </div>
-
-      <h2>Eye Blink</h2>
+      <h2>Eyes &amp; Mouth</h2>
+      <label>
         <input
-            type="checkbox"
-            checked={eyeBlink}
-            onChange={() => handleEyeblinkCheckbox()}
+          type="checkbox"
+          disabled={!c.eyeAvailable}
+          checked={c.autoBlink && c.eyeAvailable}
+          onChange={(e) => c.setAutoBlink(e.target.checked)}
         />
         Do Blinks
+      </label>
+      <Slider
+        label="Eye opening"
+        value={c.eyeOpening}
+        disabled={!c.eyeAvailable || c.autoBlink}
+        onChange={(v) => c.setEyeOpening(v)}
+      />
+      <Slider
+        label="Mouth opening"
+        value={c.mouthOpening}
+        disabled={!c.mouthAvailable}
+        onChange={(v) => c.setMouthOpening(v)}
+      />
 
-      <h2>Parameters</h2>
-      {parameters.map((param, index) => (
-        <div key={param.id.getString().s} style={{ marginBottom: '0.5rem' }}>
-          <label>
-            <input
-              type="checkbox"
-              checked={param.enabled}
-              onChange={() => handleParameterCheckbox(index)}
-            />
-            {param.id.getString().s}
-          </label>
-          <br />
-          <input
-            type="range"
-            min={param.min}
-            max={param.max}
-            step="0.01"
-            value={param.value}
-            disabled={!param.enabled}
-            onChange={(e) =>
-              handleParameterChange(index, parseFloat(e.target.value))
-            }
-          />
-          <span>{param.value.toFixed(2)}</span>
-        </div>
+      <VoiceControls character={c} />
+      <PartWeights character={c} />
+    </>
+  );
+}
+
+function VoiceControls({ character: c }) {
+  const audioRef = useRef(null);
+  const graph = useRef(null); // { ctx, analyser, samples }, created on first play
+  const raf = useRef(0);
+  const urlRef = useRef(null);
+  const gainRef = useRef(3.5);
+  const [gain, setGain] = useState(3.5);
+  const [src, setSrc] = useState('');
+  const [status, setStatus] = useState('');
+
+  const loop = () => {
+    const { analyser, samples } = graph.current;
+    analyser.getFloatTimeDomainData(samples);
+    let sum = 0;
+    for (const v of samples) sum += v * v;
+    c.setVoiceRms(Math.sqrt(sum / samples.length), gainRef.current);
+    raf.current = requestAnimationFrame(loop);
+  };
+
+  const stop = () => {
+    cancelAnimationFrame(raf.current);
+    c.stopVoice();
+  };
+
+  const onPlay = async () => {
+    const audio = audioRef.current;
+    try {
+      if (!graph.current) {
+        // An element can only ever have ONE MediaElementSource, so create it once
+        const ctx = new AudioContext();
+        const source = ctx.createMediaElementSource(audio);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024;
+        const split = ctx.createChannelSplitter(2);
+        source.connect(ctx.destination);
+        source.connect(split);
+        split.connect(analyser, 0);
+        graph.current = { ctx, analyser, samples: new Float32Array(analyser.fftSize) };
+      }
+      await graph.current.ctx.resume();
+      if (audio.paused) return; // paused while the context was resuming
+      cancelAnimationFrame(raf.current);
+      loop();
+    } catch (e) {
+      audio.pause();
+      setStatus(e.message);
+    }
+  };
+
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(raf.current);
+      c.stopVoice();
+      graph.current?.ctx.close();
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  return (
+    <>
+      <h2>Voice</h2>
+      <input
+        type="file"
+        accept="audio/*"
+        onChange={(e) => {
+          const f = e.target.files[0];
+          if (!f) return;
+          audioRef.current?.pause();
+          if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+          urlRef.current = URL.createObjectURL(f);
+          setSrc(urlRef.current);
+          setStatus('');
+        }}
+      />
+      {src && (
+        <audio
+          ref={audioRef}
+          src={src}
+          controls
+          preload="metadata"
+          style={{ width: '100%', marginTop: 8 }}
+          onPlay={onPlay}
+          onPause={stop}
+          onEnded={stop}
+          onError={() => setStatus('Audio could not be played.')}
+        />
+      )}
+      <small>{status}</small>
+      <Slider
+        label="Lip sync sensitivity"
+        value={gain}
+        min={0.5}
+        max={8}
+        step={0.1}
+        format={(v) => v.toFixed(1) + '×'}
+        onChange={(v) => {
+          gainRef.current = v;
+          setGain(v);
+        }}
+      />
+    </>
+  );
+}
+
+function PartWeights({ character: c }) {
+  const [w, setW] = useState(() => Object.fromEntries(c.drawables.map((n) => [n, 100])));
+
+  const set = (name, value) => {
+    c.setDrawableWeight(name, value / 100);
+    setW((prev) => ({ ...prev, [name]: value }));
+  };
+
+  return (
+    <details>
+      <summary>Drawable pose weights</summary>
+      <button onClick={() => c.drawables.forEach((n) => set(n, 100))}>Reset weights</button>
+      {c.drawables.map((n) => (
+        <Slider
+          key={n}
+          label={n}
+          value={w[n]}
+          min={0}
+          max={100}
+          step={1}
+          format={(v) => v + '%'}
+          onChange={(v) => set(n, v)}
+        />
       ))}
-    </div>
+    </details>
   );
 }
 

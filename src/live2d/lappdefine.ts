@@ -1,58 +1,48 @@
-/**
- * Copyright(c) Live2D Inc. All rights reserved.
- *
- * Use of this source code is governed by the Live2D Open Software license
- * that can be found at https://www.live2d.com/eula/live2d-open-software-license-agreement_en.html.
- */
-
-import { LogLevel } from '@framework/live2dcubismframework';
 import { ModelNameOverrides, normalizeModelId } from './modelnames';
 
-/**
- * Sample Appで使用する定数
- */
-
-// Canvas width and height pixel values, or dynamic screen size ('auto').
-export const CanvasSize: { width: number; height: number } | 'auto' = 'auto';
-
-// キャンバスの数
-export const CanvasNum = 0;
-
-// 画面
+// ---------------------------------------------------------------------------
+// View limits (kept from the old Cubism sample constants)
+// ---------------------------------------------------------------------------
 export const ViewScale = 1.0;
 export const ViewMaxScale = 3.0;
 export const ViewMinScale = 0.8;
+/** Pan limit in clip-space units (old ViewLogicalMax*). */
+export const ViewPanLimit = 2.0;
 
-export const ViewLogicalLeft = -1.0;
-export const ViewLogicalRight = 1.0;
-export const ViewLogicalBottom = -1.0;
-export const ViewLogicalTop = 1.0;
-
-export const ViewLogicalMaxLeft = -2.0;
-export const ViewLogicalMaxRight = 2.0;
-export const ViewLogicalMaxBottom = -2.0;
-export const ViewLogicalMaxTop = 2.0;
-
-// 相対パス
-export const ResourcesPath = 'https://assets.ogas.app/gf2/AVG';
-
-// モデルの後ろにある背景の画像ファイル
-export const BackImageName = 'back_class_normal.png';
-
-// 歯車
-export const GearImageName = 'icon_gear.png';
-
-// 終了ボタン
-export const PowerImageName = 'CloseNormal.png';
+// ---------------------------------------------------------------------------
+// Asset locations
+// ---------------------------------------------------------------------------
+export const ModelBaseUrl = 'https://assets.ogas.app/gf2/AVG_New/';
+export const ModelExt = '.gf2model';
 
 export const BgPath = 'https://assets.ogas.app/gf2/2DRes/';
 export const BgFileExt = '.png';
 export const DefaultIndex = 1;
 
-// モデル定義---------------------------------------------
-// モデルを配置したディレクトリ名の配列
-// ディレクトリ名とmodel3.jsonの名前を一致させておくこと
+const encodePath = (p: string) => p.split('/').map(encodeURIComponent).join('/');
+
+export const getModelUrl = (id: string) => {
+  const name = id.split('/').pop() as string;
+  return ModelBaseUrl + encodePath(id) + '/' + encodeURIComponent(name) + ModelExt;
+};
+export const getBgUrl = (name: string) => BgPath + encodePath(name) + BgFileExt;
+
+// ---------------------------------------------------------------------------
+// Lists
+// ---------------------------------------------------------------------------
 export const ModelDir_GFL2: string[] = [
+    "40lisibeite/Character/CHA_Arp142_01",
+    "40lisibeite/Character/CHA_Dandelion_NPC_SP",
+    "40lisibeite/Character/CHA_Lisbeth_01",
+    "40lisibeite/Character/CHA_Lisbeth_NPC_SP",
+    "40lisibeite/Character/CHA_LisbethGown_01",
+    "40lisibeite/Character/CHA_LisbethJr_01",
+    "40lisibeite/Character/CHA_Medicdoll_01",
+    "40lisibeite/Character/CHA_MedicLisbeth_01",
+    "40lisibeite/Character/CHA_Mona_01",
+    "40lisibeite/Character/CHA_SCARH_NPC_SP",
+    "40lisibeite/Character/CHA_Weiss_01",
+    "40lisibeite/Character/CHA_white‌sherry‌_01",
     "39kaluo/Character/CHA_C19_01",
     "39kaluo/Character/CHA_Kuro_02",
     "39kaluo/Character/CHA_Serika_01",
@@ -435,6 +425,7 @@ export const ModelDir_GFL2: string[] = [
     "3laina/Character/CHA_Lenna_SSR_02",
     "2sangduolaixi/Character/CHA_Andoris_SSR_01",
     "2sangduolaixi/Character/CHA_Colphne_Paradeus_01",
+    "2sangduolaixi/Character_Custom/CHA_Crifium_NPC_01",
     "2sangduolaixi/Character/CHA_Macqiato_SSR_02",
     "2sangduolaixi/Character/CHA_Niter_NPC_01",
     "2sangduolaixi/Character/CHA_Unitas_NPC_01",
@@ -457,7 +448,6 @@ export const ModelDir_GFL2: string[] = [
     "0ob/Character/CHA_Colphne_Rest_01",
     "0ob/Character/CHA_Colphne_SR_01",
     "0ob/Character/CHA_Consignor_NPC_01",
-    "0ob/Character/CHA_Crifium_NPC_01",
     "0ob/Character/CHA_Darcular_NPC_01",
     "0ob/Character/CHA_Groza_R_01",
     "0ob/Character/CHA_Groza_Rest_01",
@@ -493,13 +483,6 @@ export const ModelDir_GFL2: string[] = [
     "0ob/Character/CHA_Vepley_SR_01",
     "0ob/Character/CHA_Vepley_SSR_01",
     "0ob/Character/CHA_Vladimir_NPC_01",
-    "Scrapyard/Character/CHA_Ankyrie_01",
-    "Scrapyard/Character/CHA_Ankyrie_01_Tactical",
-    "Scrapyard/Character/CHA_Dandelion_NPC_01",
-    "Scrapyard/Character/CHA_Kalina_NPC_01",
-    "Scrapyard/Character/CHA_Kuro_01",
-    "Scrapyard/Character/CHA_Lene_SSR_01",
-    "Scrapyard/Character/CHA_Levva_NPC_01",
 ];
 
 export const BgNames_GFL2: string[] = [
@@ -571,6 +554,8 @@ export const BgNames_GFL2: string[] = [
     "0ob/Background_image/BG_Green_Room_Day_01",
     "1daiyan/Background_image/BG_Green_Room_Day_02",
     "1daiyan/Background_image/BG_Green_Room_Night_02",
+    "40lisibeite/Background_image/BG_Green_SafeHouse_Day_01",
+    "40lisibeite/Background_image/BG_Green_SafeHouse_Day_02",
     "17laiya/Background_image/BG_Green_ServerRoom_Night_01",
     "17laiya/Background_image/BG_Green_ServerRoom_Night_02",
     "24hailun/Background_image/BG_Green_ServerRoom_Night_03",
@@ -588,6 +573,8 @@ export const BgNames_GFL2: string[] = [
     "17.5luobeila/Background_image/BG_Green_TempHospital_Day_01",
     "17laiya/Background_image/BG_Green_UndergroundLab_Night_01",
     "17laiya/Background_image/BG_Green_UndergroundLab_Night_02",
+    "40lisibeite/Background_image/BG_Green_Village_Day_01",
+    "40lisibeite/Background_image/BG_Green_VillageHouse_Day_01",
     "10weiketuo/Background_image/BG_Green_Warehouse_Day_01",
     "21aifu/Background_image/BG_Green_Warehousearea_Day_01",
     "17laiya/Background_image/BG_Green_WastedVilla_Night_01",
@@ -667,6 +654,8 @@ export const BgNames_GFL2: string[] = [
     "20linde/Background_image/BG_None_CruiseShipLobby_Night_01",
     "0ob/Background_image/BG_None_Drone_01",
     "27.5xiaan/Background_image/BG_None_ElmoParty_Day_01",
+    "40lisibeite/Background_image/BG_None_ElmoParty_Day_02",
+    "40lisibeite/Background_image/BG_None_ElmoPlatform_Day_01",
     "31.5suopu/Background_image/BG_None_GF1_01",
     "31.5suopu/Background_image/BG_None_GF1_02",
     "31.5suopu/Background_image/BG_None_GF1_03",
@@ -684,7 +673,9 @@ export const BgNames_GFL2: string[] = [
     "24hailun/Background_image/BG_None_Grifon_01",
     "24hailun/Background_image/BG_None_Grifon_02",
     "31.5suopu/Background_image/BG_None_Grifon_03",
+    "40lisibeite/Background_image/BG_None_Grifon_04",
     "32midier/Background_image/BG_None_Hotelmonitoring_Day_01",
+    "40lisibeite/Background_image/BG_None_Jeep_01",
     "0ob/Background_image/BG_None_Landing_Day_01",
     "0ob/Background_image/BG_None_Landing_Dusk_01",
     "0ob/Background_image/BG_None_Landing_Night_01",
@@ -770,6 +761,8 @@ export const BgNames_GFL2: string[] = [
     "17laiya/Background_image/BG_White_MansionRoom_01",
     "24hailun/Background_image/BG_White_MansionRoom_02",
     "21aifu/Background_image/BG_White_MediaConference_Day_01",
+    "40lisibeite/Background_image/BG_White_NegotiationChamber_Day_01",
+    "40lisibeite/Background_image/BG_White_NegotiationChamber_Day_02",
     "34kelaida/Background_image/BG_White_NewVeniceHotel_Day_01",
     "34kelaida/Background_image/BG_White_NewVeniceHotel_Night_01",
     "34kelaida/Background_image/BG_White_NewVeniceStreet_Day_01",
@@ -791,6 +784,7 @@ export const BgNames_GFL2: string[] = [
     "21aifu/Background_image/BG_White_Patio_Day_01",
     "21.5weimaxina/Background_image/BG_White_Platform_Day_01",
     "34kelaida/Background_image/BG_White_PurificationPlant_01",
+    "40lisibeite/Background_image/BG_White_Rooftop_Night_01",
     "0ob/Background_image/BG_White_Room_Night_02",
     "21aifu/Background_image/BG_White_sickroom_Day_01",
     "21aifu/Background_image/BG_White_Street_Day_01",
@@ -936,14 +930,17 @@ export const BgNames_GFL2: string[] = [
     "27.5xiaan/Background_image/BG_Yellow_XBaseReal_Night_01",
 ];
 
-export type ModelSourceType = 'model3' | 'moc3';
-
+// ---------------------------------------------------------------------------
+// Model definitions
+// ---------------------------------------------------------------------------
 export type LocalizedNameMap = Record<string, string>;
 
 export interface ModelDefinition {
   id: string;
+  group: string;
   displayName: string;
-  sourceType: ModelSourceType;
+  /** URL of the .gf2model package; passed straight to loadCharacter(). */
+  url: string;
   displayNames?: LocalizedNameMap;
 }
 
@@ -963,8 +960,7 @@ function normalizeNameMap(map: Record<string, string> | undefined | null): Local
     if (!rawKey || value == null) {
       continue;
     }
-    const key = rawKey.toLowerCase();
-    normalized[key] = value;
+    normalized[rawKey.toLowerCase()] = value;
     hasEntries = true;
   }
 
@@ -988,8 +984,7 @@ function resolveLocaleFromMap(map: LocalizedNameMap, locale: string | undefined)
 
   const normalizedLocale = locale ? locale.toLowerCase() : undefined;
 
-  const directMatch =
-    normalizedLocale != null ? map[normalizedLocale] : undefined;
+  const directMatch = normalizedLocale != null ? map[normalizedLocale] : undefined;
   if (directMatch) {
     return directMatch;
   }
@@ -997,8 +992,7 @@ function resolveLocaleFromMap(map: LocalizedNameMap, locale: string | undefined)
   if (normalizedLocale != null) {
     const dashIndex = normalizedLocale.indexOf('-');
     if (dashIndex > 0) {
-      const languageOnly = normalizedLocale.substring(0, dashIndex);
-      const languageMatch = map[languageOnly];
+      const languageMatch = map[normalizedLocale.substring(0, dashIndex)];
       if (languageMatch) {
         return languageMatch;
       }
@@ -1011,17 +1005,6 @@ function resolveLocaleFromMap(map: LocalizedNameMap, locale: string | undefined)
 
   const [, firstValue] = Object.entries(map)[0] ?? [];
   return firstValue;
-}
-
-function createDisplayNameFromPath(path: string): string {
-  const normalized = normalizePath(path);
-  const segments = normalized.split('/');
-  if (segments.length >= 2) {
-    const folder = segments[segments.length - 2];
-    const file = segments[segments.length - 1];
-    return `${folder}/${file}`;
-  }
-  return normalized;
 }
 
 export function getAvailableModels(gameIndex = 0): ModelDefinition[] {
@@ -1038,7 +1021,7 @@ export function getAvailableModels(gameIndex = 0): ModelDefinition[] {
           id: normalized,
           group,
           displayName,
-          sourceType: 'model3' as ModelSourceType,
+          url: getModelUrl(normalized),
           ...(displayNames ? { displayNames } : {}),
         };
       });
@@ -1062,48 +1045,15 @@ export function getModelDefinition(gameIndex: number, modelIndex: number): Model
   return models[safeIndex] ?? null;
 }
 
-export function getModelDisplayName(
-  model: ModelDefinition,
-  locale?: string
-): string {
+export function getModelDisplayName(model: ModelDefinition, locale?: string): string {
   if (!model) {
     return '';
   }
 
-  const localized =
-    model.displayNames && resolveLocaleFromMap(model.displayNames, locale);
-
+  const localized = model.displayNames && resolveLocaleFromMap(model.displayNames, locale);
   if (localized) {
     return localized;
   }
 
   return model.displayName;
 }
-
-// 外部定義ファイル（json）と合わせる
-export const MotionGroupIdle = 'Idle'; // アイドリング
-export const MotionGroupTapBody = 'TapBody'; // 体をタップしたとき
-
-// 外部定義ファイル（json）と合わせる
-export const HitAreaNameHead = 'Head';
-export const HitAreaNameBody = 'Body';
-
-// モーションの優先度定数
-export const PriorityNone = 0;
-export const PriorityIdle = 1;
-export const PriorityNormal = 2;
-export const PriorityForce = 3;
-
-// MOC3の一貫性検証オプション
-export const MOCConsistencyValidationEnable = true;
-
-// デバッグ用ログの表示オプション
-export const DebugLogEnable = true;
-export const DebugTouchLogEnable = false;
-
-// Frameworkから出力するログのレベル設定
-export const CubismLoggingLevel: LogLevel = LogLevel.LogLevel_Verbose;
-
-// デフォルトのレンダーターゲットサイズ
-export const RenderTargetWidth = 1900;
-export const RenderTargetHeight = 1000;
